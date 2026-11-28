@@ -92,13 +92,7 @@ export class RaythreeExtractor {
     };
 
     const onVisitObject = callOptions?.onVisitObject;
-    scene.traverseVisible((object: THREE.Object3D) => {
-      if (onVisitObject !== undefined) {
-        onVisitObject(object);
-      }
-      if (isBridgeSkipped(object)) {
-        return;
-      }
+    const lowerObject = (object: THREE.Object3D): void => {
 
       if (object instanceof THREE.Light) {
         const light = this.extractLight(object);
@@ -141,7 +135,20 @@ export class RaythreeExtractor {
       }
 
       for (const instance of lowerer.lower(object, context)) frame.instances.push(instance);
-    });
+    };
+    // `traverseVisible` order (an object, then its children), carrying the `bridge: "skip"` state
+    // down instead of walking every object's ancestors to find it.
+    const visit = (object: THREE.Object3D, skipped: boolean): void => {
+      if (object.visible === false) return;
+      if (onVisitObject !== undefined) onVisitObject(object);
+      const isSkipped = skipped ||
+        ((object.userData as Record<string, unknown>).bridge as BridgeUserData | undefined)?.kind ===
+          "skip";
+      if (!isSkipped) lowerObject(object);
+      const children = object.children;
+      for (let i = 0; i < children.length; i++) visit(children[i]!, isSkipped);
+    };
+    visit(scene, false);
 
     frame.instances.sort((left, right) => {
       if (left.renderOrder !== right.renderOrder) {
@@ -552,18 +559,6 @@ function classifyMaterial(material: THREE.Material): MaterialAsset["kind"] {
     return "standard";
   }
   return "custom";
-}
-
-function isBridgeSkipped(object: THREE.Object3D): boolean {
-  let current: THREE.Object3D | null = object;
-  while (current) {
-    const bridge = (current.userData as Record<string, unknown>).bridge as BridgeUserData | undefined;
-    if (bridge?.kind === "skip") {
-      return true;
-    }
-    current = current.parent;
-  }
-  return false;
 }
 
 function resolveMaterialBaseColor(
