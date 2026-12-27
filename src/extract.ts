@@ -37,9 +37,10 @@ export type RaythreeExtractCallOptions = {
   skipSceneMatrixWorldUpdate?: boolean;
   /**
    * Optional per-object visitor invoked during `scene.traverseVisible` so callers
-   * can piggyback UI extraction onto the same single scene walk.
+   * can piggyback UI extraction onto the same single scene walk. Returning `false` keeps the object
+   * itself (not its children) from the lowerers, for objects the caller draws in its own way.
    */
-  onVisitObject?: (object: THREE.Object3D) => void;
+  onVisitObject?: (object: THREE.Object3D) => void | false;
 };
 
 export class RaythreeExtractor {
@@ -140,11 +141,11 @@ export class RaythreeExtractor {
     // down instead of walking every object's ancestors to find it.
     const visit = (object: THREE.Object3D, skipped: boolean): void => {
       if (object.visible === false) return;
-      if (onVisitObject !== undefined) onVisitObject(object);
+      const isTaken = onVisitObject !== undefined && onVisitObject(object) === false;
       const isSkipped = skipped ||
         ((object.userData as Record<string, unknown>).bridge as BridgeUserData | undefined)?.kind ===
           "skip";
-      if (!isSkipped) lowerObject(object);
+      if (!isSkipped && !isTaken) lowerObject(object);
       const children = object.children;
       for (let i = 0; i < children.length; i++) visit(children[i]!, isSkipped);
     };
